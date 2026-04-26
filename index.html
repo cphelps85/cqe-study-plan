@@ -711,6 +711,61 @@
     padding: 20px;
     font-family: 'DM Mono', monospace;
   }
+
+  .flash-pct {
+    font-family: 'DM Mono', monospace;
+    font-size: 9px;
+    color: var(--accent2);
+    display: block;
+    text-align: right;
+    margin-top: 2px;
+  }
+  .flash-bar {
+    height: 2px;
+    background: var(--surface2);
+    margin: 0 16px 10px;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .flash-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent2);
+    transition: width 0.5s ease;
+  }
+  .flash-study-btn {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    padding: 10px;
+    background: transparent;
+    border: 1px dashed rgba(176,125,58,0.4);
+    border-radius: 7px;
+    color: var(--accent2);
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    cursor: pointer;
+    text-align: center;
+    text-decoration: none;
+    transition: all 0.2s;
+  }
+  .flash-study-btn:hover {
+    border-color: var(--accent2);
+    background: rgba(176,125,58,0.05);
+  }
+  .app-nav-link {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    text-decoration: none;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    white-space: nowrap;
+    transition: border-color 0.2s;
+  }
+  .app-nav-link:hover { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -721,10 +776,13 @@
       <h1>CQE Study Plan</h1>
       <p>Chrissy · ASQ Certified Quality Engineer</p>
     </div>
-    <div class="exam-badge">
-      <div class="label">Target Exam</div>
-      <div class="date">Apr/May 2027</div>
-      <div class="days-left" id="daysLeft">calculating...</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+      <a class="app-nav-link" href="https://cphelps85.github.io/cqe-flashcards" target="_blank">🃏 Flashcards</a>
+      <div class="exam-badge">
+        <div class="label">Target Exam</div>
+        <div class="date">Apr/May 2027</div>
+        <div class="days-left" id="daysLeft">calculating...</div>
+      </div>
     </div>
   </div>
 </div>
@@ -750,11 +808,18 @@
 
 <div class="overall-progress">
   <div class="progress-label">
-    <span>Overall Progress</span>
+    <span>Topics Covered</span>
     <span class="pct" id="overallPct">0%</span>
   </div>
   <div class="progress-track">
     <div class="progress-fill" id="overallBar" style="width:0%"></div>
+  </div>
+  <div class="progress-label" style="margin-top:10px">
+    <span style="color:var(--accent2);font-family:'DM Mono',monospace;font-size:12px">🃏 Flashcard Mastery</span>
+    <span class="pct" id="flashOverallPct" style="color:var(--accent2)">—</span>
+  </div>
+  <div class="progress-track">
+    <div class="progress-fill" id="flashOverallBar" style="width:0%;background:var(--accent2)"></div>
   </div>
 </div>
 
@@ -1170,6 +1235,14 @@ let quizScores = state.quizScores || {};
 let completedTopics = state.completedTopics || {};
 let quizzesTaken = state.quizzesTaken || 0;
 
+// Flashcard mastery — populated by Firebase module script
+window.flashcardMastery = {};
+window.flashcardOverall = null;
+window.updateFlashcardDisplay = function() {
+  updateStats();
+  renderPhase();
+};
+
 function saveState() {
   localStorage.setItem(STATE_KEY, JSON.stringify({ completedTopics, quizScores, quizzesTaken }));
 }
@@ -1200,6 +1273,12 @@ function updateStats() {
     document.getElementById('avgScore').textContent = avg + '%';
   } else {
     document.getElementById('avgScore').textContent = '—';
+  }
+
+  const fo = window.flashcardOverall;
+  if (fo !== null) {
+    document.getElementById('flashOverallPct').textContent = fo + '%';
+    document.getElementById('flashOverallBar').style.width = fo + '%';
   }
 }
 
@@ -1251,6 +1330,8 @@ function renderPhase() {
     const done = m.topics.filter(t => completedTopics[t.id]).length;
     const pct = Math.round((done / m.topics.length) * 100);
     const hasScore = quizScores[m.quiz] !== undefined;
+    const flashPct = window.flashcardMastery[m.id];
+    const hasFlash = flashPct !== undefined;
 
     html += `
       <div class="module-card ${locked ? 'locked' : ''}" id="card_${m.id}">
@@ -1261,13 +1342,17 @@ function renderPhase() {
             <div class="module-sub">${m.sub}${hasScore ? ` · Quiz: ${quizScores[m.quiz]}%` : ''}</div>
           </div>
           <div class="module-right">
-            <span class="module-pct">${pct}%</span>
+            <div style="text-align:right">
+              <span class="module-pct">${pct}%</span>
+              ${hasFlash ? `<span class="flash-pct">🃏 ${flashPct}%</span>` : ''}
+            </div>
             ${locked ? '🔒' : '<span class="module-chevron">▼</span>'}
           </div>
         </div>
         <div class="module-bar">
           <div class="module-bar-fill" style="width:${pct}%"></div>
         </div>
+        ${hasFlash ? `<div class="flash-bar"><div class="flash-bar-fill" style="width:${flashPct}%"></div></div>` : ''}
         ${locked ? '' : `
         <div class="module-body" id="body_${m.id}">
           <ul class="topic-list">
@@ -1284,6 +1369,7 @@ function renderPhase() {
           <button class="quiz-btn" onclick="openQuiz('${m.quiz}','${m.title}')">
             ${hasScore ? `↩ Retake Quiz · Last score: ${quizScores[m.quiz]}%` : '▶ Take Module Quiz'}
           </button>
+          ${m.id !== 'm8' ? `<a class="flash-study-btn" href="https://cphelps85.github.io/cqe-flashcards" target="_blank">🃏 Study Flashcards for This Module</a>` : ''}
         </div>
         `}
       </div>
@@ -1411,6 +1497,49 @@ updateDaysLeft();
 renderTabs();
 renderPhase();
 updateStats();
+</script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCb6j815XeY26SuRifvd7zYu8y2RjWzB0k",
+  authDomain: "chrissy-recipes-d9155.firebaseapp.com",
+  databaseURL: "https://chrissy-recipes-d9155-default-rtdb.firebaseio.com",
+  projectId: "chrissy-recipes-d9155",
+  storageBucket: "chrissy-recipes-d9155.firebasestorage.app",
+  messagingSenderId: "249792340286",
+  appId: "1:249792340286:web:b287af8301ce357cc3cc6f"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+const MODULE_CARDS = {
+  m1: ['c101','c102','c103','c104','c105','c106','c107','c108','c109','c110'],
+  m2: ['c201','c202','c203','c204','c205','c206','c207','c208','c209','c210'],
+  m3: ['c301','c302','c303','c304','c305','c306','c307','c308','c309','c310'],
+  m4: ['c401','c402','c403','c404','c405','c406','c407','c408','c409','c410','c411'],
+  m5: ['c501','c502','c503','c504','c505','c506','c507','c508','c509','c510','c511'],
+  m6: ['c601','c602','c603','c604','c605','c606','c607','c608','c609','c610','c611','c612','c613','c614','c615'],
+  m7: ['c701','c702','c703','c704','c705','c706','c707','c708','c709','c710'],
+};
+
+onValue(ref(db, 'cqe_progress'), snap => {
+  const progress = snap.val() || {};
+  let totalKnown = 0, totalCards = 0;
+  const mastery = {};
+  Object.entries(MODULE_CARDS).forEach(([moduleId, cards]) => {
+    const known = cards.filter(id => (progress[id] || {}).status === 'known').length;
+    mastery[moduleId] = Math.round((known / cards.length) * 100);
+    totalKnown += known;
+    totalCards += cards.length;
+  });
+  window.flashcardMastery = mastery;
+  window.flashcardOverall = Math.round((totalKnown / totalCards) * 100);
+  if (window.updateFlashcardDisplay) window.updateFlashcardDisplay();
+});
 </script>
 </body>
 </html>
